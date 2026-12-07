@@ -1,0 +1,1148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Voice Teleprompter</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Read your script aloud and the text follows your voice.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Layout: two full-screen views. Home = script card, Voice/Timed switch, Start.
+     Prompter = full-bleed text with a floating control pill; with the phone keyboard
+     open, the whole chrome shrinks to one 56px bar so the text keeps the screen.
+     One committed dark theme: this is read at arm's length, often in a dim room. */
+  color-scheme: dark;
+  --bg: #0b0e14;
+  --surface: #131822;
+  --surface-2: #1b2332;
+  --line: #262f3f;
+  --ink: #f3f5f9;
+  --muted: #8e9aae;
+  --accent: #ffb454;
+  --accent-ink: #1b1305;
+  --ok: #4fd1a5;
+  --sans: 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  --fs: 40px;
+  --band: 0.38;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  position: relative;
+  background: radial-gradient(120% 55% at 50% -8%, #172033 0%, var(--bg) 62%) var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 var(--sans);
+  overflow: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg .f { fill: currentColor; stroke: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.screen { position: absolute; inset: 0; display: flex; flex-direction: column; }
+
+/* ---------- Home ---------- */
+#home {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  gap: 14px;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  overflow-y: auto;
+}
+.brand { flex: none; display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: 0.01em; }
+.logo { width: 32px; height: 32px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; }
+.logo svg { width: 18px; height: 18px; }
+
+.paper { flex: 1; min-height: 170px; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
+.paper:focus-within { border-color: #3a4558; }
+.paper textarea { flex: 1; min-height: 0; resize: none; border: 0; background: transparent; padding: 18px 18px 8px; font-size: 18px; line-height: 1.6; outline: none; }
+.paper textarea::placeholder { color: var(--muted); }
+.paperfoot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px 12px; color: var(--muted); font-size: 13px; }
+.link { border: 0; background: transparent; color: var(--muted); padding: 6px 4px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.link:hover { color: var(--ink); }
+
+.seg2 { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+.seg2 button { min-height: 46px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-weight: 700; }
+.seg2 button svg { width: 18px; height: 18px; }
+.seg2 button[aria-checked="true"] { background: var(--ink); color: #0b0e14; }
+.hint { flex: none; margin: 0; min-height: 3em; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.note { flex: none; margin: 0; color: var(--accent); font-size: 14px; }
+
+.optbox { flex: none; }
+.optbox summary { list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 4px; color: var(--muted); font-weight: 700; font-size: 14px; cursor: pointer; }
+.optbox summary::-webkit-details-marker { display: none; }
+.optbox summary svg { width: 18px; height: 18px; transition: transform 0.15s; }
+.optbox[open] summary svg { transform: rotate(180deg); }
+.optbox[open] summary { color: var(--ink); }
+#optsHome { padding: 6px 4px 4px; }
+
+.primary { flex: none; min-height: 58px; display: flex; align-items: center; justify-content: center; gap: 10px; border: 0; border-radius: 18px; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 18px; box-shadow: 0 10px 28px rgba(255, 180, 84, 0.16); }
+.primary:hover { filter: brightness(1.06); }
+
+/* Display options (one block, shared by both screens) */
+.opts { display: grid; gap: 16px; }
+.orow { display: grid; grid-template-columns: 92px 1fr 64px; align-items: center; gap: 10px; }
+.orow > label, .orow > span { color: var(--muted); font-size: 14px; }
+.orow output { font-family: var(--mono); font-size: 13px; text-align: right; }
+.orow input[type=range] { width: 100%; accent-color: var(--accent); }
+.orow.two { grid-template-columns: 92px 1fr; }
+.orow select { min-height: 44px; padding: 0 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; }
+.switch { appearance: none; -webkit-appearance: none; width: 48px; height: 30px; margin: 0; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); position: relative; cursor: pointer; justify-self: start; }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--muted); transition: transform 0.15s, background 0.15s; }
+.switch:checked { border-color: var(--accent); background: rgba(255, 180, 84, 0.16); }
+.switch:checked::after { transform: translateX(18px); background: var(--accent); }
+
+/* ---------- Prompter ---------- */
+.pbar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 6px 10px; padding-top: max(6px, env(safe-area-inset-top)); padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); background: rgba(11, 14, 20, 0.92); }
+.tbtn { min-height: 44px; min-width: 44px; padding: 0 12px 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font-weight: 700; }
+.tbtn:hover { background: var(--surface-2); }
+.tbtn.aa { padding: 0 12px; }
+.status { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-weight: 700; font-size: 14px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+.live .dot, .dot.live { background: var(--ok); animation: pulse 1.6s ease-out infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(79, 209, 165, 0.55); } 100% { box-shadow: 0 0 0 9px rgba(79, 209, 165, 0); } }
+.live { color: var(--ink); }
+.capwrap { flex: 1; min-width: 0; display: none; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.capwrap:focus-within { border-color: var(--accent); }
+.capwrap input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 16px; }
+.capwrap input::placeholder { color: var(--muted); }
+.donebtn { display: none; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+#prompter.kb .status, #prompter.kb .aa, #prompter.kb .back span, #prompter.kb .float { display: none; }
+#prompter.kb.kbhidden .float { display: flex; }
+.tmpfocus { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+.small { margin: -6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+#prompter.kb .capwrap { display: flex; }
+#prompter.kb .donebtn { display: inline-flex; }
+#prompter.kb .back { padding: 0 8px; }
+
+.progress { flex: none; height: 3px; background: var(--line); }
+.progress i { display: block; height: 100%; width: 0; background: var(--accent); }
+
+.stagewrap { position: relative; flex: 1; min-height: 0; font-size: var(--fs); }
+.stage { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 max(22px, env(safe-area-inset-left)); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 8%, #000 84%, transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 8%, #000 84%, transparent 100%); outline: none; }
+.copy { position: relative; max-width: min(100%, 18em); margin: 0 auto; line-height: 1.5; }
+.copy.mirror { transform: scaleX(-1); }
+.copy p { margin: 0 0 0.3em; }
+.copy p.gap { margin-top: 0.8em; }
+.w { cursor: pointer; border-radius: 0.1em; transition: opacity 0.2s, color 0.2s; }
+.w.r { opacity: 0.3; }
+.w.c { color: var(--accent); text-decoration: underline; text-decoration-thickness: 0.07em; text-underline-offset: 0.14em; }
+.band { position: absolute; left: 0; right: 0; top: calc(var(--band) * 100%); height: 1.5em; transform: translateY(-50%); pointer-events: none; background: rgba(255, 255, 255, 0.03); border-block: 1px solid rgba(255, 180, 84, 0.16); }
+.band::before { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%); border: 0.26em solid transparent; border-left: 0.4em solid var(--accent); border-right: 0; }
+
+.toast { font-size: 14px; position: absolute; z-index: 3; top: 10px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); margin: 0; padding: 9px 16px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); font-size: 14px; line-height: 1.35; text-align: center; }
+
+.float { position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 6px; padding: 8px; background: rgba(27, 35, 50, 0.9); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: 26px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5); }
+.fbtn { width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: 18px; background: transparent; color: var(--ink); }
+.fbtn:hover { background: rgba(255, 255, 255, 0.07); }
+.fgo { min-height: 52px; display: inline-flex; align-items: center; gap: 8px; padding: 0 22px 0 18px; border: 0; border-radius: 18px; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 16px; white-space: nowrap; }
+.fgo.on { background: var(--ok); color: #04231a; }
+.fgo:disabled { opacity: 0.7; cursor: progress; }
+
+.pop { font-size: 16px; position: absolute; z-index: 4; top: 10px; right: 12px; width: min(calc(100% - 24px), 360px); padding: 18px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55); display: grid; gap: 16px; }
+.ghostwide { min-height: 44px; border: 1px solid var(--line); border-radius: 12px; background: transparent; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.ghostwide:hover { background: rgba(255, 255, 255, 0.06); }
+
+@media (prefers-reduced-motion: reduce) {
+  .w { transition: none; }
+  .live .dot, .dot.live { animation: none; }
+}
+</style>
+</head>
+<body>
+
+<main id="home" class="screen">
+  <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><span>Voice Teleprompter</span></div>
+
+  <div class="paper">
+    <label class="sr" for="scriptText">Your script</label>
+    <textarea id="scriptText" spellcheck="true" placeholder="Paste or type your script here. Start a new line wherever you want a break."></textarea>
+    <div class="paperfoot"><span id="count"></span><button type="button" class="link" id="btnClear">Clear</button></div>
+  </div>
+
+  <div class="seg2" role="radiogroup" aria-label="How should it scroll">
+    <button type="button" role="radio" data-pref="voice" aria-checked="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</button>
+    <button type="button" role="radio" data-pref="timed" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>Timed</button>
+  </div>
+  <p class="hint" id="hint"></p>
+
+  <details class="optbox" id="optbox">
+    <summary>Display options <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+    <div id="optsHome">
+      <div class="opts" id="opts">
+        <div class="orow"><label for="fs">Text size</label><input id="fs" type="range" min="20" max="120" step="2"><output id="fsOut" for="fs"></output></div>
+        <div class="orow" id="optPace"><label for="wpm">Pace</label><input id="wpm" type="range" min="60" max="260" step="5"><output id="wpmOut" for="wpm"></output></div>
+        <div class="orow two" id="optLang"><label for="lang">Language</label>
+          <select id="lang"><option value="auto">Auto (browser language)</option><option value="en">English</option><option value="fr">Français</option></select></div>
+        <div class="orow two"><label for="mirror">Mirror text</label><input id="mirror" class="switch" type="checkbox" role="switch"></div>
+        <div id="optHideKb" class="opts" style="gap:8px">
+          <div class="orow two"><label for="hidekb">Hide keyboard</label><input id="hidekb" class="switch" type="checkbox" role="switch"></div>
+          <p class="small">Test for iPhone. Hides the keyboard once dictation starts. It may stop dictation; a Show keyboard button brings it back.</p>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <p class="note" id="homeNote" role="status" hidden></p>
+  <button type="button" class="primary" id="btnStart"><svg id="startIcon" viewBox="0 0 24 24" aria-hidden="true"></svg><span>Start reading</span></button>
+</main>
+
+<main id="prompter" class="screen" hidden>
+  <header class="pbar">
+    <button type="button" class="tbtn back" id="btnBack" aria-label="Back to script"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Edit</span></button>
+    <div class="status" id="state"><i class="dot"></i><span id="stateText">Ready</span></div>
+    <div class="capwrap"><i class="dot" id="capDot"></i><input id="cap" type="text" aria-label="Dictation field" placeholder="Tap your keyboard's mic key, then read" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div>
+    <button type="button" class="donebtn" id="btnDone">Done</button>
+    <input class="tmpfocus" id="tmpFocus" type="text" inputmode="none" tabindex="-1" aria-hidden="true">
+    <button type="button" class="tbtn aa" id="btnOpts" aria-label="Display options" aria-expanded="false" aria-controls="pop">Aa</button>
+  </header>
+  <div class="progress" aria-hidden="true"><i id="bar"></i></div>
+
+  <div class="stagewrap" id="stageWrap">
+    <div class="band" aria-hidden="true"></div>
+    <div class="stage" id="stage" tabindex="0" aria-label="Script text"><div class="copy" id="copy"></div></div>
+    <p class="toast" id="toast" role="status" hidden></p>
+    <div class="pop" id="pop" hidden>
+      <div id="optsPop"></div>
+      <button type="button" class="ghostwide" id="btnRestart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>Restart from the top</button>
+    </div>
+    <div class="float" id="float">
+      <button type="button" class="fbtn" id="fBack" aria-label="Back one sentence" title="Back one sentence (Left arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14"/><path class="f" d="M19 6v12L9 12z"/></svg></button>
+      <button type="button" class="fgo" id="fGo"><svg id="fGoIcon" viewBox="0 0 24 24" aria-hidden="true"></svg><span id="fGoText">Start</span></button>
+      <button type="button" class="fbtn" id="fFwd" aria-label="Forward one sentence" title="Forward one sentence (Right arrow)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14"/><path class="f" d="M5 6v12l10-6z"/></svg></button>
+    </div>
+  </div>
+</main>
+
+<script>
+/*ENGINE_START*/
+const Engine = (() => {
+  const WINDOW = 10;
+
+  function norm(s) {
+    return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+      .replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/ß/g, 'ss');
+  }
+  function tokensOf(s) {
+    return norm(String(s)).match(/[\p{L}\p{N}]+/gu) || [];
+  }
+
+  function lev(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let prev = [];
+    for (let j = 0; j <= b.length; j++) prev[j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      let rowMin = i;
+      for (let j = 1; j <= b.length; j++) {
+        const v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        cur[j] = v;
+        if (v < rowMin) rowMin = v;
+      }
+      if (rowMin > max) return max + 1;
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+
+  // Does heard token h count as script token s? Exact, a word still being spoken,
+  // a suffix variant (walk/walked), or a small spelling distance on longer words.
+  function sim(h, s, partialLast) {
+    if (h === s) return true;
+    const lh = h.length, ls = s.length, m = Math.min(lh, ls), M = Math.max(lh, ls);
+    if (M <= 2) return false;
+    if (partialLast && lh >= 2 && lh < ls && s.startsWith(h)) return true;
+    if (m >= 4 && M - m <= 3 && (h.startsWith(s) || s.startsWith(h))) return true;
+    const max = M >= 8 ? 2 : (M >= 4 ? 1 : 0);
+    return max > 0 && lev(h, s, max) <= max;
+  }
+
+  // Walk the heard words through the script from `start`. A heard word may skip
+  // ahead only when the evidence is strong, so common words cannot drag the
+  // position down the page.
+  function align(S, heard, start, partial) {
+    let p = start, matched = 0;
+    for (let i = 0; i < heard.length; i++) {
+      const h = heard[i];
+      const last = partial && i === heard.length - 1;
+      const lim = Math.min(S.length, p + WINDOW);
+      for (let j = p; j < lim; j++) {
+        if (!sim(h, S[j], last)) continue;
+        const gap = j - p;
+        const support = i + 1 < heard.length && j + 1 < S.length &&
+          sim(heard[i + 1], S[j + 1], partial && i + 1 === heard.length - 1);
+        const strongSupport = support && (h.length + heard[i + 1].length >= 8);
+        const ok = gap <= 1 || (gap === 2 && (h.length >= 4 || support)) || h.length >= 6 || strongSupport;
+        if (ok) { p = j + 1; matched++; break; }
+      }
+    }
+    return { p, matched };
+  }
+
+  // Re-find the place after a big jump (skipped a page, re-read an earlier part):
+  // look for three exact consecutive words anywhere, nearest to the current spot.
+  function findTrigram(S, heard, pos) {
+    for (let t = heard.length - 3; t >= Math.max(0, heard.length - 6); t--) {
+      const a = heard[t], b = heard[t + 1], c = heard[t + 2];
+      if (a.length + b.length + c.length < 10) continue;
+      let best = null;
+      for (let q = 0; q + 2 < S.length; q++) {
+        if (S[q] === a && S[q + 1] === b && S[q + 2] === c) {
+          const d = Math.abs(q - pos);
+          if (!best || d < best.d) best = { q: q + 3, d, used: t + 3 };
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+
+  function create() {
+    let S = [], dispEnd = [], firstTok = [];
+    let pos = 0, anchor = 0, consumed = 0, heardLen = 0;
+
+    function dispAt(p) {
+      let lo = 0, hi = dispEnd.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (dispEnd[mid] > p) hi = mid; else lo = mid + 1;
+      }
+      return lo;
+    }
+
+    function step(text, partial) {
+      const all = tokensOf(text);
+      heardLen = all.length;
+      const heard = all.slice(consumed);
+      const res = align(S, heard, anchor, partial);
+      const cand = res.p;
+      let jumped = false;
+      if (heard.length >= 4 && res.matched < heard.length * 0.4) {
+        const tri = findTrigram(S, heard, pos);
+        if (tri && Math.abs(tri.q - cand) > 2) {
+          const r2 = align(S, heard.slice(tri.used), tri.q, partial);
+          pos = r2.p; anchor = pos; consumed = all.length;
+          jumped = true;
+        }
+      }
+      if (!jumped && cand > pos) pos = cand;
+      if (!partial) { anchor = pos; consumed = 0; heardLen = 0; }
+      return { pos, jumped };
+    }
+
+    function jumpTok(p) {
+      pos = Math.max(0, Math.min(S.length, p));
+      anchor = pos;
+      consumed = heardLen;
+    }
+
+    return {
+      load(words) {
+        S = []; dispEnd = []; firstTok = [];
+        for (const w of words) {
+          firstTok.push(S.length);
+          for (const t of tokensOf(w)) S.push(t);
+          dispEnd.push(S.length);
+        }
+        pos = anchor = 0; consumed = heardLen = 0;
+      },
+      reset() { pos = anchor = 0; consumed = heardLen = 0; },
+      partial(text) { return step(text, true); },
+      final(text) { return step(text, false); },
+      endPhrase() { anchor = pos; consumed = 0; heardLen = 0; },
+      jumpDisp(i) { jumpTok(i >= firstTok.length ? S.length : firstTok[i]); },
+      dispIndex() { return dispAt(pos); },
+      finished() { return S.length > 0 && pos >= S.length; },
+      get pos() { return pos; },
+      get size() { return S.length; }
+    };
+  }
+
+  return { create, tokensOf };
+})();
+/*ENGINE_END*/
+
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const KEY = 'vtp:v1';
+  const BAND = 0.38, BAND_KB = 0.27;
+  const EASE = matchMedia('(prefers-reduced-motion: reduce)').matches ? 14 : 6;
+  const SAMPLE = [
+    'Welcome to the prompter. Read this out loud at your normal pace, and the highlighted word will follow your voice down the page.',
+    '',
+    'If you lose your place, tap any word to jump there. If you stop to think, the text waits for you. When you start again, it picks up where you left off.',
+    '',
+    'Paste your own script on the first screen. Short lines work best for reading aloud, so break long sentences wherever you would naturally take a breath.',
+    '',
+    'That is everything. Clear this text and paste your script to begin.'
+  ].join('\n');
+  const ICON = {
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+    stop: '<rect class="f" x="6" y="6" width="12" height="12" rx="2"/>',
+    play: '<path class="f" d="M8 5v14l11-7z"/>',
+    pause: '<rect class="f" x="6" y="5" width="4" height="14" rx="1"/><rect class="f" x="14" y="5" width="4" height="14" rx="1"/>',
+    again: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>',
+    keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>'
+  };
+
+  const el = {
+    home: $('home'), prompter: $('prompter'),
+    text: $('scriptText'), count: $('count'), clear: $('btnClear'),
+    hint: $('hint'), homeNote: $('homeNote'), start: $('btnStart'), startIcon: $('startIcon'),
+    opts: $('opts'), optsHome: $('optsHome'), optsPop: $('optsPop'), optbox: $('optbox'),
+    fs: $('fs'), fsOut: $('fsOut'), wpm: $('wpm'), wpmOut: $('wpmOut'), optPace: $('optPace'), optLang: $('optLang'),
+    lang: $('lang'), mirror: $('mirror'), hidekb: $('hidekb'), optHideKb: $('optHideKb'), tmp: $('tmpFocus'),
+    back: $('btnBack'), state: $('state'), stateText: $('stateText'), cap: $('cap'), capDot: $('capDot'),
+    done: $('btnDone'), optsBtn: $('btnOpts'), bar: $('bar'),
+    wrap: $('stageWrap'), stage: $('stage'), copy: $('copy'), toast: $('toast'), pop: $('pop'), restart: $('btnRestart'),
+    float: $('float'), fBack: $('fBack'), fGo: $('fGo'), fGoIcon: $('fGoIcon'), fGoText: $('fGoText'), fFwd: $('fFwd')
+  };
+  const prefBtns = Array.from(document.querySelectorAll('[data-pref]'));
+
+  /* ---------- saved preferences (this browser only) ---------- */
+  const prefs = { text: null, fs: innerWidth < 640 ? 34 : 48, wpm: 150, mode: 'voice', lang: 'auto', mirror: false, hideKb: true };
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (s && typeof s === 'object') {
+      if (typeof s.text === 'string') prefs.text = s.text;
+      if (Number.isFinite(s.fs)) prefs.fs = Math.min(120, Math.max(20, s.fs));
+      if (Number.isFinite(s.wpm)) prefs.wpm = Math.min(260, Math.max(60, s.wpm));
+      if (s.mode === 'timed') prefs.mode = 'timed';
+      if (['auto', 'en', 'fr'].includes(s.lang)) prefs.lang = s.lang;
+      if (typeof s.mirror === 'boolean') prefs.mirror = s.mirror;
+      if (typeof s.hideKb === 'boolean') prefs.hideKb = s.hideKb;
+    }
+  } catch (e) { /* storage may be unavailable */ }
+  let saveTimer = 0;
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch (e) { /* ignore */ }
+    }, 250);
+  }
+
+  /* ---------- state ---------- */
+  // pref = what the person chose (voice | timed). mode = how it is done right now:
+  // voice (dictation capability), keys (phone keyboard mic key), or timed.
+  const S = {
+    view: 'home', pref: prefs.mode, mode: prefs.mode === 'timed' ? 'timed' : 'keys',
+    lang: prefs.lang, fs: prefs.fs, wpm: prefs.wpm, mirror: prefs.mirror, hideKb: false,
+    playing: false, done: false, dictState: 'idle', voiceOK: null
+  };
+  const engine = Engine.create();
+  let dict = null;
+  let ws = [], N = 0, sentStarts = [], builtText = null;
+  let cur = 0, lastD = -1, band = BAND;
+  let raf = 0, lastT = 0, holdUntil = 0, holdTimer = 0;
+  let wakeLock = null;
+  let kbHidden = false, swapping = false, hideTried = false;
+  let kbActive = false, capCommitted = 0, capTimer = 0, lastInputAt = 0, lastKbKey = '', kbHintShown = false;
+
+  /* ---------- small helpers ---------- */
+  function wordCount(v) { return (v.trim().match(/\S+/g) || []).length; }
+  function homeNote(msg) { el.homeNote.textContent = msg || ''; el.homeNote.hidden = !msg; }
+  function say(msg) { el.toast.textContent = msg || ''; el.toast.hidden = !msg; }
+  function setIcon(svg, name) { svg.innerHTML = ICON[name]; }
+
+  /* ---------- building the prompter text ---------- */
+  function build() {
+    const raw = el.text.value.replace(/\r\n?/g, '\n');
+    const frag = document.createDocumentFragment();
+    const words = [];
+    ws = []; sentStarts = [];
+    let sentenceBreak = true, blankBefore = false;
+    for (const line of raw.split('\n')) {
+      const parts = line.trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) { blankBefore = words.length > 0; continue; }
+      const p = document.createElement('p');
+      if (blankBefore) p.className = 'gap';
+      blankBefore = false;
+      sentenceBreak = true;
+      parts.forEach((w, i) => {
+        if (i) p.appendChild(document.createTextNode(' '));
+        const s = document.createElement('span');
+        s.className = 'w';
+        s.textContent = w;
+        s.dataset.i = String(ws.length);
+        if (sentenceBreak) sentStarts.push(ws.length);
+        sentenceBreak = /[.!?…]["'”’)\]]*$/.test(w);
+        ws.push(s);
+        words.push(w);
+        p.appendChild(s);
+      });
+      frag.appendChild(p);
+    }
+    el.copy.textContent = '';
+    el.copy.appendChild(frag);
+    N = ws.length;
+    engine.load(words);
+    builtText = el.text.value;
+    cur = 0; lastD = -1;
+    S.done = false;
+    clearTimeout(capTimer);
+    capCommitted = Engine.tokensOf(el.cap.value).length;
+    return N > 0;
+  }
+
+  function layout() {
+    const h = el.stage.clientHeight;
+    if (!h) return;
+    const lh = S.fs * 1.5;
+    el.copy.style.paddingTop = Math.max(0, h * band - lh / 2) + 'px';
+    el.copy.style.paddingBottom = Math.max(0, h * (1 - band) - lh / 2) + 'px';
+  }
+
+  function paint(d) {
+    if (d === lastD) return;
+    if (lastD >= 0 && lastD < N) ws[lastD].classList.remove('c');
+    if (d > lastD) {
+      for (let i = Math.max(lastD, 0); i < Math.min(d, N); i++) ws[i].classList.add('r');
+    } else {
+      for (let i = d; i < Math.min(lastD, N); i++) ws[i].classList.remove('r');
+    }
+    if (d < N) ws[d].classList.add('c');
+    lastD = d;
+  }
+
+  function targetTop() {
+    if (!N) return 0;
+    const i = Math.max(0, Math.min(Math.floor(cur), N - 1));
+    const w = ws[i];
+    let top = w.offsetTop;
+    const next = ws[i + 1];
+    if (next && cur > i && S.mode === 'timed') top += (next.offsetTop - top) * (cur - i);
+    return Math.max(0, top + w.offsetHeight / 2 - el.stage.clientHeight * band);
+  }
+
+  /* ---------- animation loop ---------- */
+  function wake() {
+    if (raf || S.view !== 'prompter') return;
+    lastT = performance.now();
+    raf = requestAnimationFrame(frame);
+  }
+  function frame(t) {
+    raf = 0;
+    const dt = Math.min(0.1, Math.max(0, (t - lastT) / 1000));
+    lastT = t;
+    let busy = false;
+    if (S.mode === 'timed') {
+      if (S.playing) {
+        cur = Math.min(N, cur + (S.wpm / 60) * dt);
+        busy = true;
+        if (cur >= N) { finish(); busy = false; }
+      }
+    } else {
+      cur = engine.dispIndex();
+    }
+    paint(Math.min(N, Math.floor(cur)));
+    el.bar.style.width = (N ? Math.min(100, (cur / N) * 100) : 0) + '%';
+    if (t >= holdUntil) {
+      const goal = targetTop();
+      const now = el.stage.scrollTop;
+      const vh = el.stage.clientHeight;
+      let diff = goal - now;
+      let from = now;
+      if (Math.abs(diff) > vh * 3) {
+        from = goal - Math.sign(diff) * vh * 3;
+        diff = goal - from;
+      }
+      if (Math.abs(diff) < 1) {
+        el.stage.scrollTop = goal;
+      } else {
+        let stepPx = diff * (1 - Math.exp(-dt * EASE));
+        if (Math.abs(stepPx) < 0.6) stepPx = Math.sign(diff) * Math.min(1, Math.abs(diff));
+        el.stage.scrollTop = from + stepPx;
+        if (Math.abs(el.stage.scrollTop - now) > 0.01 || from !== now) busy = true;
+      }
+    }
+    if (busy) raf = requestAnimationFrame(frame);
+  }
+  function holdFollow() {
+    holdUntil = performance.now() + 2500;
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(wake, 2600);
+  }
+
+  /* ---------- reading position ---------- */
+  function jumpTo(i) {
+    if (!N) return;
+    i = Math.max(0, Math.min(N - 1, i));
+    cur = i;
+    engine.jumpDisp(i);
+    if (S.mode === 'keys') resetCapture();
+    S.done = false;
+    holdUntil = 0;
+    renderBar();
+    wake();
+  }
+  function nudge(dir) {
+    if (!N) return;
+    const d = Math.floor(cur);
+    let target = d;
+    if (dir < 0) {
+      for (let k = sentStarts.length - 1; k >= 0; k--) if (sentStarts[k] < d) { target = sentStarts[k]; break; }
+      if (target === d) target = 0;
+    } else {
+      target = N - 1;
+      for (let k = 0; k < sentStarts.length; k++) if (sentStarts[k] > d) { target = sentStarts[k]; break; }
+    }
+    jumpTo(target);
+  }
+  function restart() {
+    cur = 0;
+    engine.reset();
+    if (S.mode === 'keys') resetCapture();
+    S.done = false;
+    say('');
+    holdUntil = 0;
+    renderBar();
+    wake();
+  }
+  function finish() {
+    if (S.done) return;
+    S.playing = false;
+    S.done = true;
+    stopVoice();
+    holdScreen(false);
+    say('End of script');
+    renderBar();
+  }
+
+  /* ---------- voice, computer: the dictation capability ---------- */
+  function explain(code) {
+    switch (code) {
+      case 'not_granted': return 'Microphone is blocked. In Safari tap aA, then Website Settings, and set Microphone to Allow. Or use Timed.';
+      case 'dictation_off': return 'Speech recognition is off. Turn on Dictation in Settings, General, Keyboard, and allow Siri. Then tap Start.';
+      case 'unavailable': return 'Voice is not available for this language here. Try Auto language, or use Timed.';
+      case 'hidden': return 'Listening paused because the page was hidden. Tap Start to continue.';
+      case 'upstream_error': return 'The microphone or speech service stopped. Tap Start to try again.';
+      default: return '';
+    }
+  }
+  function startVoice() {
+    // Must run straight from a click or key press: nothing may be awaited before start().
+    engine.endPhrase();
+    const p = S.lang === 'auto' ? dict.start() : dict.start({ language: S.lang });
+    p.catch(err => {
+      const code = err && err.code;
+      if (code === 'stopped' || code === 'dismissed') return;
+      say(explain(code) || explain('upstream_error'));
+    });
+  }
+  function stopVoice() {
+    if (dict && S.dictState !== 'idle') dict.stop().catch(() => {});
+  }
+  function onHeard(text, partial) {
+    if (S.mode !== 'voice' || !N) return;
+    if (partial) { if (!text) return; engine.partial(text); } else { engine.final(text); }
+    if (engine.finished()) { cur = N; finish(); }
+    wake();
+  }
+  function onDictState(state, reason) {
+    S.dictState = state;
+    if (state === 'idle') {
+      engine.endPhrase();
+      holdScreen(false);
+      const msg = explain(reason);
+      if (msg) say(msg);
+    } else if (state === 'listening') {
+      say('');
+      holdScreen(true);
+    }
+    renderBar();
+    wake();
+  }
+  async function holdScreen(on) {
+    try {
+      if (on) {
+        if (!wakeLock && navigator.wakeLock) {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => { wakeLock = null; });
+        }
+      } else if (wakeLock) {
+        const w = wakeLock; wakeLock = null; await w.release();
+      }
+    } catch (e) { wakeLock = null; }
+  }
+  /* Web Speech API wrapped in the small start/stop/onPartial/onFinal/onState shape the page uses.
+     iPhone Safari: one short session at a time (continuous mode is unreliable there), a fresh
+     recogniser for every restart, and a watchdog for restarts that never begin. */
+  function makeSpeech(SR) {
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const hs = { partial: [], final: [], state: [] };
+    const emit = (k, e) => hs[k].forEach(f => { try { f(e); } catch (err) { /* a listener must not break listening */ } });
+    let want = false, rec = null, state = 'idle', pending = null;
+    let timer = 0, watchdog = 0, stopTimer = 0, startedAt = 0, quick = 0, lang = '', lastInterim = '';
+    const LANGS = { en: 'en-US', fr: 'fr-FR' };
+
+    function setState(st, reason) {
+      if (state === st && !reason) return;
+      state = st;
+      emit('state', { state: st, reason: reason });
+    }
+    function flushInterim() {
+      if (lastInterim) { const t = lastInterim; lastInterim = ''; emit('final', { text: t }); }
+    }
+    function detach(r) {
+      if (!r) return;
+      r.onstart = r.onresult = r.onerror = r.onend = null;
+      try { r.abort(); } catch (e) { /* ignore */ }
+    }
+    function fatal(code) {
+      want = false;
+      clearTimeout(timer); clearTimeout(watchdog); clearTimeout(stopTimer);
+      const r = rec; rec = null;
+      detach(r);
+      flushInterim();
+      if (pending) { pending.reject({ code: code }); pending = null; }
+      setState('idle', code);
+    }
+    function spawn(first) {
+      clearTimeout(timer);
+      let r;
+      try { r = new SR(); } catch (e) { fatal('unavailable'); return; }
+      rec = r;
+      r.lang = lang;
+      r.interimResults = true;
+      r.continuous = !ios;
+      r.maxAlternatives = 1;
+      let emitted = 0, began = false;
+      startedAt = Date.now();
+      if (!first) {
+        clearTimeout(watchdog);
+        watchdog = setTimeout(() => { if (rec === r && !began) fatal('upstream_error'); }, 4000);
+      }
+      r.onstart = () => {
+        if (rec !== r) return;
+        began = true;
+        clearTimeout(watchdog);
+        if (state !== 'listening') setState('listening');
+        if (pending) { pending.resolve(); pending = null; }
+      };
+      r.onresult = ev => {
+        if (rec !== r) return;
+        let interim = '';
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const res = ev.results[i];
+          const text = res && res[0] ? res[0].transcript : '';
+          if (res.isFinal) {
+            if (i >= emitted) { emitted = i + 1; lastInterim = ''; if (text) emit('final', { text: text }); }
+          } else {
+            interim += text;
+          }
+        }
+        if (interim) { lastInterim = interim; emit('partial', { text: interim }); }
+      };
+      r.onerror = ev => {
+        if (rec !== r) return;
+        const e = ev && ev.error;
+        if (e === 'no-speech' || e === 'aborted') return;
+        if (e === 'not-allowed') fatal('not_granted');
+        else if (e === 'service-not-allowed') fatal(ios ? 'dictation_off' : 'not_granted');
+        else if (e === 'language-not-supported') fatal('unavailable');
+        else fatal('upstream_error');
+      };
+      r.onend = () => {
+        if (rec !== r) return;
+        rec = null;
+        clearTimeout(watchdog); clearTimeout(stopTimer);
+        flushInterim();
+        if (!want) { setState('idle'); return; }
+        if (document.hidden) { want = false; setState('idle', 'hidden'); return; }
+        quick = Date.now() - startedAt < 1000 ? quick + 1 : 0;
+        if (quick >= 5) { fatal('upstream_error'); return; }
+        timer = setTimeout(() => { if (want) spawn(false); }, ios ? 250 : 150);
+      };
+      try { r.start(); } catch (e) { fatal('upstream_error'); }
+    }
+    return {
+      onPartial(f) { hs.partial.push(f); },
+      onFinal(f) { hs.final.push(f); },
+      onState(f) { hs.state.push(f); },
+      start(opts) {
+        if (state !== 'idle') return Promise.resolve();
+        want = true; quick = 0; lastInterim = '';
+        const l = opts && opts.language;
+        lang = LANGS[l] || l || navigator.language || 'en-US';
+        setState('starting');
+        return new Promise((resolve, reject) => { pending = { resolve: resolve, reject: reject }; spawn(true); });
+      },
+      stop() {
+        want = false;
+        clearTimeout(timer); clearTimeout(watchdog);
+        if (pending) { pending.reject({ code: 'stopped' }); pending = null; }
+        const r = rec;
+        if (!r) { setState('idle'); return Promise.resolve(); }
+        setState('finishing');
+        try { r.stop(); } catch (e) { /* ignore */ }
+        // iPhone Safari can ignore stop(); do not wait for it.
+        clearTimeout(stopTimer);
+        stopTimer = setTimeout(() => { if (rec === r) { rec = null; detach(r); flushInterim(); setState('idle'); } }, 1200);
+        return Promise.resolve();
+      }
+    };
+  }
+  function initDictation() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    dict = SR ? makeSpeech(SR) : null;
+    if (dict) {
+      dict.onPartial(e => onHeard(e.text, true));
+      dict.onFinal(e => onHeard(e.text, false));
+      dict.onState(e => onDictState(e.state, e.reason));
+    }
+    S.voiceOK = !!dict;
+    if (S.view === 'home') applyMode();
+    renderHome();
+  }
+
+  /* ---------- voice, phone: the keyboard's mic key types into a small field ---------- */
+  function openKeyboard() {
+    kbActive = true;
+    updateKb();
+    el.cap.focus({ preventScroll: true });
+  }
+  function closeKeyboard() {
+    kbActive = false;
+    resetKbHidden();
+    el.cap.blur();
+    updateKb();
+  }
+  function resetKbHidden() {
+    kbHidden = false;
+    el.cap.inputMode = 'text';
+    el.tmp.inputMode = 'none';
+  }
+  // iOS ignores an inputmode change while the keyboard is open. Moving focus to a throwaway
+  // field and back makes it pick the new mode up, ideally without ending dictation.
+  function swapFocus(mode) {
+    swapping = true;
+    el.cap.inputMode = mode;
+    el.tmp.inputMode = mode;
+    try { el.tmp.focus({ preventScroll: true }); el.cap.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    swapping = false;
+  }
+  function hideKeyboard() {
+    if (!S.hideKb || !kbActive || kbHidden || document.activeElement !== el.cap) return;
+    swapFocus('none');
+    kbHidden = true;
+    lastInputAt = Date.now();
+    updateKb();
+    const msg = 'Keyboard hidden. If the text stops following you, tap Show keyboard.';
+    say(msg);
+    setTimeout(() => { if (el.toast.textContent === msg) say(''); }, 4500);
+  }
+  function showKeyboard() {
+    swapFocus('text');
+    kbHidden = false;
+    hideTried = true;
+    lastInputAt = 0;
+    updateKb();
+  }
+  function updateKb() {
+    const on = S.view === 'prompter' && S.mode === 'keys' && kbActive;
+    el.prompter.classList.toggle('kb', on);
+    el.prompter.classList.toggle('kbhidden', on && kbHidden);
+    band = on && !kbHidden ? BAND_KB : BAND;
+    el.wrap.style.setProperty('--band', String(band));
+    if (on) togglePop(false);
+    layout();
+    holdUntil = 0;
+    renderBar();
+    wake();
+  }
+  function resetCapture() {
+    clearTimeout(capTimer);
+    engine.endPhrase();
+    capCommitted = Engine.tokensOf(el.cap.value).length;
+  }
+  function commitCapture() {
+    const all = Engine.tokensOf(el.cap.value);
+    if (capCommitted > all.length) capCommitted = all.length;
+    const fresh = all.slice(capCommitted).join(' ');
+    if (fresh) engine.final(fresh);
+    capCommitted = all.length;
+    if (engine.finished()) { cur = N; finish(); }
+    wake();
+  }
+  function onCapInput() {
+    if (S.mode !== 'keys' || !N) return;
+    lastInputAt = Date.now();
+    if (S.hideKb && !kbHidden && !hideTried) { hideTried = true; setTimeout(hideKeyboard, 400); }
+    el.cap.scrollLeft = el.cap.scrollWidth;
+    const all = Engine.tokensOf(el.cap.value);
+    if (capCommitted > all.length) capCommitted = all.length;
+    const fresh = all.slice(capCommitted).join(' ');
+    if (fresh) engine.partial(fresh);
+    clearTimeout(capTimer);
+    capTimer = setTimeout(commitCapture, 1200);
+    if (engine.finished()) { cur = N; finish(); }
+    kbTick();
+    wake();
+  }
+  function kbState() {
+    const idle = Date.now() - lastInputAt;
+    if (S.done) return { st: 'Finished', live: false, hint: '' };
+    if (!kbActive) return { st: cur > 0 ? 'Paused' : 'Ready', live: false, hint: '' };
+    if (!lastInputAt) return { st: 'Waiting', live: false, hint: 'Tap the mic key on your keyboard, then start reading.' };
+    if (idle < 4000) return { st: 'Hearing you', live: true, hint: '' };
+    if (idle < 10000) return { st: 'Quiet', live: false, hint: '' };
+    return { st: 'Mic stopped?', live: false, hint: kbHidden ? 'Dictation may have stopped when the keyboard hid. Tap Show keyboard, then its mic key.' : 'Dictation may have stopped. Tap the mic key on your keyboard again.' };
+  }
+  function kbTick() {
+    if (S.view !== 'prompter' || S.mode !== 'keys') return;
+    const k = kbState();
+    const key = k.st + '|' + k.hint;
+    if (key === lastKbKey) return;
+    lastKbKey = key;
+    renderBar();
+  }
+
+  /* ---------- rendering ---------- */
+  function renderBar() {
+    const m = S.mode;
+    let label, icon, on = false, st;
+    if (m === 'voice') {
+      if (S.dictState === 'starting') { label = 'Starting'; icon = 'mic'; }
+      else if (S.dictState === 'listening') { label = 'Stop'; icon = 'stop'; }
+      else if (S.dictState === 'finishing') { label = 'Finishing'; icon = 'stop'; }
+      else { label = S.done ? 'Read again' : 'Start'; icon = S.done ? 'again' : 'mic'; }
+      on = S.dictState === 'listening';
+      if (S.done) st = 'Finished';
+      else st = { starting: 'Starting', listening: 'Listening', finishing: 'Finishing' }[S.dictState] || (cur > 0 ? 'Paused' : 'Ready');
+    } else if (m === 'keys') {
+      const k = kbState();
+      label = S.done ? 'Read again' : (kbHidden ? 'Show keyboard' : 'Open mic');
+      icon = S.done ? 'again' : (kbHidden ? 'keyboard' : 'mic');
+      on = k.live;
+      st = k.st;
+      el.capDot.classList.toggle('live', k.live);
+      if (k.hint) { say(k.hint); kbHintShown = true; }
+      else if (kbHintShown) { say(''); kbHintShown = false; }
+    } else {
+      label = S.playing ? 'Pause' : (S.done ? 'Read again' : (cur > 0 ? 'Resume' : 'Start'));
+      icon = S.playing ? 'pause' : (S.done ? 'again' : 'play');
+      on = S.playing;
+      st = S.done ? 'Finished' : (S.playing ? 'Scrolling' : (cur > 0 ? 'Paused' : 'Ready'));
+    }
+    el.fGoText.textContent = label;
+    setIcon(el.fGoIcon, icon);
+    el.fGo.disabled = m === 'voice' && (S.dictState === 'starting' || S.dictState === 'finishing');
+    el.fGo.classList.toggle('on', on);
+    el.stateText.textContent = st;
+    el.state.classList.toggle('live', on);
+  }
+
+  function hintText() {
+    if (S.pref === 'timed') return 'Scrolls at a steady pace. Set the pace in Display options.';
+    if (S.voiceOK === null) return 'Checking microphone support…';
+    if (dict) return 'Follows the words you say through your microphone. Your browser asks to allow the microphone and speech recognition.';
+    return 'This browser cannot listen on its own, so Voice uses your keyboard’s mic key. Safari or Chrome can listen directly.';
+  }
+  function renderHome() {
+    prefBtns.forEach(b => b.setAttribute('aria-checked', String(b.dataset.pref === S.pref)));
+    el.hint.textContent = hintText();
+    el.optPace.hidden = S.pref !== 'timed';
+    el.optLang.hidden = !(S.pref === 'voice' && dict);
+    el.optHideKb.hidden = true;
+    setIcon(el.startIcon, S.pref === 'timed' ? 'play' : 'mic');
+    const n = wordCount(el.text.value);
+    el.count.textContent = n ? n + (n === 1 ? ' word' : ' words') + ' · about ' + Math.max(1, Math.round(n / S.wpm)) + ' min at ' + S.wpm + ' wpm' : 'No text yet';
+  }
+
+  /* ---------- mode and views ---------- */
+  function effectiveMode() { return S.pref === 'timed' ? 'timed' : (dict ? 'voice' : 'keys'); }
+  function applyMode() {
+    const m = effectiveMode();
+    if (m !== S.mode) {
+      if (S.mode === 'timed') engine.jumpDisp(Math.floor(cur));
+      else cur = engine.dispIndex();
+      stopVoice();
+      S.playing = false;
+      S.mode = m;
+      if (kbHintShown) { say(''); kbHintShown = false; }
+    }
+  }
+  function setPref(p) {
+    S.pref = prefs.mode = p;
+    save();
+    applyMode();
+    renderHome();
+  }
+
+  function showHome() {
+    stopAll();
+    S.view = 'home';
+    el.home.hidden = false;
+    el.prompter.hidden = true;
+    el.optsHome.appendChild(el.opts);
+    el.prompter.classList.remove('kb');
+    togglePop(false);
+    say('');
+    renderHome();
+  }
+  function showPrompter() {
+    if (builtText !== el.text.value && !build()) { homeNote('Add some text first, then tap Start.'); return false; }
+    if (!N) { homeNote('Add some text first, then tap Start.'); return false; }
+    homeNote('');
+    applyMode();
+    S.view = 'prompter';
+    el.home.hidden = true;
+    el.prompter.hidden = false;
+    el.optsPop.appendChild(el.opts);
+    kbActive = false;
+    updateKb();
+    paint(Math.min(N, Math.floor(cur)));
+    el.stage.scrollTop = targetTop();
+    renderBar();
+    wake();
+    return true;
+  }
+  function stopAll() {
+    stopVoice();
+    S.playing = false;
+    kbActive = false;
+    resetKbHidden();
+    if (document.activeElement === el.cap) el.cap.blur();
+    holdScreen(false);
+  }
+
+  function onGo() {
+    if (S.done) restart();
+    if (S.mode === 'timed') {
+      S.playing = !S.playing;
+      holdUntil = 0;
+      holdScreen(S.playing);
+      say('');
+      renderBar();
+      wake();
+      return;
+    }
+    if (S.mode === 'keys') { if (kbHidden) showKeyboard(); else openKeyboard(); return; }
+    if (!dict) { say('Voice is not available here. Go back and choose Timed.'); return; }
+    if (S.dictState === 'idle') { say(''); startVoice(); } else { stopVoice(); }
+  }
+  function launch() {
+    // Runs inside the Start click, so the keyboard and the microphone may open.
+    if (S.mode === 'voice') { if (dict && S.dictState === 'idle') startVoice(); }
+    else if (S.mode === 'keys') openKeyboard();
+    else onGo();
+  }
+
+  function togglePop(force) {
+    const open = force === undefined ? el.pop.hidden : force;
+    el.pop.hidden = !open;
+    el.optsBtn.setAttribute('aria-expanded', String(open));
+  }
+
+  /* ---------- display options ---------- */
+  function setFs(px) {
+    S.fs = prefs.fs = px;
+    el.wrap.style.setProperty('--fs', px + 'px');
+    el.fs.value = String(px);
+    el.fsOut.textContent = px + ' px';
+    save();
+    if (S.view === 'prompter') { layout(); holdUntil = 0; el.stage.scrollTop = targetTop(); wake(); }
+  }
+  function setWpm(v) {
+    S.wpm = prefs.wpm = v;
+    el.wpm.value = String(v);
+    el.wpmOut.textContent = v + ' wpm';
+    save();
+    renderHome();
+  }
+  function setMirror(on) {
+    S.mirror = prefs.mirror = on;
+    el.copy.classList.toggle('mirror', on);
+    el.mirror.checked = on;
+    save();
+  }
+
+  /* ---------- wiring ---------- */
+  el.text.addEventListener('input', () => { prefs.text = el.text.value; save(); renderHome(); homeNote(''); });
+  el.clear.addEventListener('click', () => { el.text.value = ''; prefs.text = ''; save(); renderHome(); el.text.focus(); });
+  prefBtns.forEach(b => b.addEventListener('click', () => setPref(b.dataset.pref)));
+  el.lang.addEventListener('change', () => { S.lang = prefs.lang = el.lang.value; save(); });
+  el.fs.addEventListener('input', () => setFs(Number(el.fs.value)));
+  el.wpm.addEventListener('input', () => setWpm(Number(el.wpm.value)));
+  el.mirror.addEventListener('change', () => setMirror(el.mirror.checked));
+  el.hidekb.addEventListener('change', () => { S.hideKb = prefs.hideKb = el.hidekb.checked; save(); });
+  el.start.addEventListener('click', () => { if (showPrompter()) launch(); });
+  el.back.addEventListener('click', showHome);
+  el.optsBtn.addEventListener('click', () => togglePop());
+  el.restart.addEventListener('click', () => { restart(); togglePop(false); });
+  el.fGo.addEventListener('click', onGo);
+  el.fBack.addEventListener('click', () => nudge(-1));
+  el.fFwd.addEventListener('click', () => nudge(1));
+  document.addEventListener('pointerdown', e => {
+    if (!el.pop.hidden && !el.pop.contains(e.target) && !el.optsBtn.contains(e.target)) togglePop(false);
+  });
+
+  el.cap.addEventListener('input', onCapInput);
+  el.cap.addEventListener('focus', () => {
+    if (swapping) return;
+    lastInputAt = 0; kbActive = true; hideTried = false;
+    if (S.mode === 'keys') holdScreen(true);
+    updateKb();
+  });
+  el.cap.addEventListener('blur', () => {
+    if (swapping) return;
+    kbActive = false;
+    resetKbHidden();
+    if (S.mode === 'keys') holdScreen(false);
+    updateKb();
+  });
+  // Keep the field focused when tapping the floating controls.
+  el.float.addEventListener('mousedown', e => { if (kbActive) e.preventDefault(); });
+  el.cap.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); closeKeyboard(); } });
+  // pointerdown, not click: the field blurs on press, which would hide this button before a click lands.
+  el.done.addEventListener('pointerdown', e => { e.preventDefault(); closeKeyboard(); });
+  el.done.addEventListener('click', closeKeyboard);
+  setInterval(kbTick, 500);
+
+  el.copy.addEventListener('click', e => {
+    const w = e.target.closest && e.target.closest('.w');
+    if (w) jumpTo(Number(w.dataset.i));
+  });
+  // Keep the keyboard open when tapping words or scrolling the text.
+  el.stage.addEventListener('mousedown', e => { if (kbActive) e.preventDefault(); });
+  ['wheel', 'touchmove'].forEach(ev => el.stage.addEventListener(ev, holdFollow, { passive: true }));
+  el.stage.addEventListener('keydown', e => {
+    if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) holdFollow();
+  });
+  window.addEventListener('keydown', e => {
+    if (S.view !== 'prompter' || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'Escape') { togglePop(false); return; }
+    if (e.target.closest && e.target.closest('button, input, select, textarea')) return;
+    if (e.code === 'Space') { e.preventDefault(); onGo(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); nudge(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); nudge(1); }
+  });
+  if ('ResizeObserver' in window) {
+    new ResizeObserver(() => { if (S.view === 'prompter') { layout(); wake(); } }).observe(el.stage);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.view === 'prompter') wake(); });
+
+  /* ---------- start ---------- */
+  el.text.value = prefs.text === null ? SAMPLE : prefs.text;
+  el.lang.value = S.lang;
+  setFs(S.fs);
+  setWpm(S.wpm);
+  setMirror(S.mirror);
+  el.hidekb.checked = S.hideKb;
+  renderHome();
+  initDictation();
+})();
+</script>
+</body>
+</html>
