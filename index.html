@@ -162,7 +162,7 @@ svg .f { fill: currentColor; stroke: none; }
 <body>
 
 <main id="home" class="screen">
-  <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><span>Voice Teleprompter</span></div>
+  <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><span>Voice Teleprompter</span><small style="color:var(--muted);font-weight:400">v2</small></div>
 
   <div class="paper">
     <label class="sr" for="scriptText">Your script</label>
@@ -309,7 +309,7 @@ const Engine = (() => {
 
   function create() {
     let S = [], dispEnd = [], firstTok = [];
-    let pos = 0, anchor = 0, consumed = 0, heardLen = 0;
+    let pos = 0, anchor = 0, consumed = 0, heardLen = 0, prev = [];
 
     function dispAt(p) {
       let lo = 0, hi = dispEnd.length;
@@ -323,6 +323,13 @@ const Engine = (() => {
     function step(text, partial) {
       const all = tokensOf(text);
       heardLen = all.length;
+      let same = 0;
+      while (same < all.length && same < prev.length && all[same] === prev[same]) same++;
+      // A new transcript that neither extends nor revises the last one starts from where we are now.
+      if (prev.length >= 3 && (all.length < prev.length * 0.6 || same < Math.min(prev.length, all.length) * 0.4)) {
+        anchor = pos; consumed = 0;
+      }
+      prev = partial ? all : [];
       const heard = all.slice(consumed);
       const res = align(S, heard, anchor, partial);
       const cand = res.p;
@@ -354,12 +361,12 @@ const Engine = (() => {
           for (const t of tokensOf(w)) S.push(t);
           dispEnd.push(S.length);
         }
-        pos = anchor = 0; consumed = heardLen = 0;
+        pos = anchor = 0; consumed = heardLen = 0; prev = [];
       },
-      reset() { pos = anchor = 0; consumed = heardLen = 0; },
+      reset() { pos = anchor = 0; consumed = heardLen = 0; prev = []; },
       partial(text) { return step(text, true); },
       final(text) { return step(text, false); },
-      endPhrase() { anchor = pos; consumed = 0; heardLen = 0; },
+      endPhrase() { anchor = pos; consumed = 0; heardLen = 0; prev = []; },
       jumpDisp(i) { jumpTok(i >= firstTok.length ? S.length : firstTok[i]); },
       dispIndex() { return dispAt(pos); },
       finished() { return S.length > 0 && pos >= S.length; },
@@ -683,7 +690,7 @@ const Engine = (() => {
     const hs = { partial: [], final: [], state: [] };
     const emit = (k, e) => hs[k].forEach(f => { try { f(e); } catch (err) { /* a listener must not break listening */ } });
     let want = false, rec = null, state = 'idle', pending = null;
-    let timer = 0, watchdog = 0, stopTimer = 0, startedAt = 0, quick = 0, lang = '', lastInterim = '';
+    let timer = 0, watchdog = 0, stopTimer = 0, stall = 0, startedAt = 0, quick = 0, lang = '', lastInterim = '';
     const LANGS = { en: 'en-US', fr: 'fr-FR' };
 
     function setState(st, reason) {
@@ -699,8 +706,19 @@ const Engine = (() => {
       r.onstart = r.onresult = r.onerror = r.onend = null;
       try { r.abort(); } catch (e) { /* ignore */ }
     }
+    function armStall(r) {
+      clearTimeout(stall);
+      stall = setTimeout(() => {
+        if (rec !== r || !want) return;
+        rec = null;
+        detach(r);
+        flushInterim();
+        timer = setTimeout(() => { if (want) spawn(false); }, 300);
+      }, 6000);
+    }
     function fatal(code) {
       want = false;
+      clearTimeout(stall);
       clearTimeout(timer); clearTimeout(watchdog); clearTimeout(stopTimer);
       const r = rec; rec = null;
       detach(r);
@@ -715,7 +733,7 @@ const Engine = (() => {
       rec = r;
       r.lang = lang;
       r.interimResults = true;
-      r.continuous = !ios;
+      r.continuous = true;
       r.maxAlternatives = 1;
       let emitted = 0, began = false;
       startedAt = Date.now();
@@ -727,11 +745,13 @@ const Engine = (() => {
         if (rec !== r) return;
         began = true;
         clearTimeout(watchdog);
+        armStall(r);
         if (state !== 'listening') setState('listening');
         if (pending) { pending.resolve(); pending = null; }
       };
       r.onresult = ev => {
         if (rec !== r) return;
+        armStall(r);
         let interim = '';
         for (let i = ev.resultIndex; i < ev.results.length; i++) {
           const res = ev.results[i];
@@ -756,7 +776,7 @@ const Engine = (() => {
       r.onend = () => {
         if (rec !== r) return;
         rec = null;
-        clearTimeout(watchdog); clearTimeout(stopTimer);
+        clearTimeout(watchdog); clearTimeout(stopTimer); clearTimeout(stall);
         flushInterim();
         if (!want) { setState('idle'); return; }
         if (document.hidden) { want = false; setState('idle', 'hidden'); return; }
@@ -780,7 +800,7 @@ const Engine = (() => {
       },
       stop() {
         want = false;
-        clearTimeout(timer); clearTimeout(watchdog);
+        clearTimeout(timer); clearTimeout(watchdog); clearTimeout(stall);
         if (pending) { pending.reject({ code: 'stopped' }); pending = null; }
         const r = rec;
         if (!r) { setState('idle'); return Promise.resolve(); }
